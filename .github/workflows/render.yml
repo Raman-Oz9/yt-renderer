@@ -83,6 +83,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           OVH_AI_TOKEN: ${{ secrets.OVH_AI_TOKEN }}
           HORDE_API_KEY: ${{ secrets.HORDE_API_KEY }}
+          AI_SCENES: '0'   # stock footage only (Pexels + Pixabay), no AI images
           VISUAL_STYLE: ${{ inputs.visual_style }}
           ASPECT: ${{ inputs.aspect }}
           LENGTHEN: ${{ inputs.lengthen == false && '0' || '1' }}
