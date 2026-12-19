@@ -446,6 +446,9 @@ def search_pexels(query):
         # a descriptive slug (e.g. ".../video/aerial-view-city-traffic-123/")
         # that's a real signal of what's actually in the clip - use it to
         # judge relevance against the search query.
+        kw = extract_keywords(video.get("url", ""))
+        if _is_bad_listing(kw):
+            continue
         clips.append({
             "source": "pexels",
             "link": files[0]["link"],
@@ -480,6 +483,9 @@ def search_pixabay(query):
         files.sort(key=lambda f: abs(f.get("height", 0) - H))
         # Pixabay gives real tags, unlike Pexels - the strongest relevance
         # signal we have for this source.
+        kw = extract_keywords(hit.get("tags", ""))
+        if _is_bad_listing(kw):
+            continue
         clips.append({
             "source": "pixabay",
             "link": files[0]["url"],
@@ -487,6 +493,21 @@ def search_pixabay(query):
             "keywords": extract_keywords(hit.get("tags", "")),
         })
     return clips
+
+
+# Clips whose slug/tags say they are CGI, green-screen cut-outs or cartoons
+# look cheap and get swiped away - never use them for these documentary-style
+# videos.
+BAD_CLIP_WORDS = {
+    "green", "greenscreen", "chroma", "chromakey", "alpha", "isolated",
+    "animation", "animated", "render", "rendered", "rendering", "cgi",
+    "cartoon", "3d", "illustration", "vector", "template", "intro", "logo",
+    "overlay", "transparent", "mockup",
+}
+
+
+def _is_bad_listing(keywords):
+    return bool(keywords & BAD_CLIP_WORDS)
 
 
 STOPWORDS = {
@@ -614,6 +635,36 @@ def download(url, dest):
                 fh.write(chunk)
 
 
+def clip_looks_bad(path):
+    """Reject downloaded clips that are mostly black or a flat green-screen
+    background, by sampling the average colour of a few frames."""
+    try:
+        real = audio_duration(path)
+    except Exception:
+        real = 4.0
+    bad_frames = checked = 0
+    for frac in (0.15, 0.5, 0.85):
+        t = max(0.0, real * frac)
+        try:
+            out = subprocess.run(
+                ["ffmpeg", "-loglevel", "error", "-ss", f"{t:.2f}", "-i", str(path),
+                 "-frames:v", "1", "-vf", "scale=8:8:flags=area", "-f", "rawvideo",
+                 "-pix_fmt", "rgb24", "-"],
+                capture_output=True, timeout=60).stdout
+        except Exception:
+            continue
+        if len(out) < 192:
+            continue
+        px = [out[i:i + 3] for i in range(0, 192, 3)]
+        r = sum(p[0] for p in px) / 64.0
+        g = sum(p[1] for p in px) / 64.0
+        b = sum(p[2] for p in px) / 64.0
+        checked += 1
+        if (r + g + b) / 3 < 14 or (g > 130 and g > r * 1.8 and g > b * 1.8):
+            bad_frames += 1
+    return checked > 0 and bad_frames >= 2
+
+
 def prep_clip(clip, idx):
     """Download one stock clip (Pexels or Pixabay) and crop/encode it into a
     usable segment."""
@@ -626,6 +677,9 @@ def prep_clip(clip, idx):
         download(link, raw)
     except Exception as exc:
         print(f"Download failed for clip {idx} ({clip.get('source')}): {exc}")
+        return None, 0.0
+    if clip_looks_bad(raw):
+        print(f"Skipping clip {idx} ({clip.get('source')}): black or green-screen frames")
         return None, 0.0
     # Long stock clips: start from a random point instead of always the first
     # seconds, so the same source reused by another video shows different footage.
