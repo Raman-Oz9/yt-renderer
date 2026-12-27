@@ -290,28 +290,25 @@ def kokoro_tts(dest):
 
 
 def make_voice():
-    """Returns (audio_path, word_timings_or_None)."""
-    try:
-        raw = WORK / "voice_kokoro.wav"
-        words = kokoro_tts(raw)
-        if words:  # timings are only valid for the untrimmed audio
-            return raw, words
-        return trim_silence(raw, WORK / "voice.wav"), None
-    except Exception as exc:
-        print(f"Kokoro unavailable, falling back to Gemini TTS: {exc}", flush=True)
-    if GEMINI_KEY:
+    """Returns (audio_path, word_timings_or_None).
+
+    Kokoro is the ONLY narrator voice for this channel (owner's rule). If it
+    fails we retry, and if it still fails the run stops - we never quietly
+    swap in Gemini or edge-tts, because a different voice per video is worse
+    than a missing video."""
+    last = None
+    for attempt in range(1, 4):
         try:
-            raw = WORK / "voice_raw.wav"
-            gemini_tts(raw)
-            print(f"Voice OK: Gemini TTS ({GEMINI_VOICE})")
+            raw = WORK / "voice_kokoro.wav"
+            words = kokoro_tts(raw)
+            if words:  # timings are only valid for the untrimmed audio
+                return raw, words
             return trim_silence(raw, WORK / "voice.wav"), None
         except Exception as exc:
-            print(f"Gemini TTS unavailable, falling back to edge-tts: {exc}")
-    raw = WORK / "voice_raw.mp3"
-    words = asyncio.run(edge_tts_voice(raw))
-    if words:  # real timings only valid for the untrimmed audio
-        return raw, words
-    return trim_silence(raw, WORK / "voice.wav"), None
+            last = exc
+            print(f"Kokoro attempt {attempt}/3 failed: {exc}", flush=True)
+            time.sleep(5)
+    sys.exit(f"Kokoro voice failed 3 times ({last}); refusing to use any other voice")
 
 
 # ------------------------------------------------------------- captions ----

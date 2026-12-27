@@ -266,9 +266,16 @@ def cf_image(prompt, dest):
     """Cloudflare Workers AI (free daily allowance)."""
     base = f"https://api.cloudflare.com/client/v4/accounts/{CF_ACCOUNT}/ai/run/"
     hdr = {"Authorization": f"Bearer {CF_TOKEN}"}
+    # SDXL base was deprecated by Cloudflare on 2026-11-20 (HTTP 410). A model that answers
+    # 410/400 is simply skipped. Flux sometimes rejects a prompt as NSFW (error 8007); the
+    # "safe" retry re-words it, then the other models are tried.
+    safe = "Wholesome, family friendly, safe for work, no violence, no gore. " + prompt
     tries = [("@cf/black-forest-labs/flux-1-schnell", {"prompt": prompt[:2000], "steps": 6}),
-             ("@cf/stabilityai/stable-diffusion-xl-base-1.0",
-              {"prompt": prompt[:1000], "width": 768, "height": 1344, "num_steps": 20})]
+             ("@cf/black-forest-labs/flux-1-schnell", {"prompt": safe[:2000], "steps": 6}),
+             ("@cf/bytedance/stable-diffusion-xl-lightning",
+              {"prompt": safe[:1000], "width": 768, "height": 1344, "num_steps": 8}),
+             ("@cf/lykon/dreamshaper-8-lcm",
+              {"prompt": safe[:1000], "width": 768, "height": 1344, "num_steps": 8})]
     for model, body in tries:
         for n, wait in enumerate((0, 6, 15, 40)):      # a busy/rate-limited answer is retried, not fatal
             if wait:
